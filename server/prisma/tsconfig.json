@@ -1,5 +1,5 @@
 {
-  // Covers only the Prisma files at the root; client/ and server/ have their own.
+  // Used by the editor for the seed; server/tsconfig.json covers only src/.
   "compilerOptions": {
     "target": "ES2022",
     "module": "NodeNext",
@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["prisma.config.ts", "prisma/**/*.ts"]
+  "include": ["**/*.mts"]
 }

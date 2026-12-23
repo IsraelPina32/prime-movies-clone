@@ -287,10 +287,8 @@
     "zod-validation-error": "^4.0.2"
   },
   "devDependencies": {
-    "@prisma/client": "^6.19.3",
     "@types/node": "^25.6.2",
     "concurrently": "^10.0.3",
-    "prisma": "^6.19.3",
     "tsconfig-paths": "^4.2.0"
   },
   "scripts": {

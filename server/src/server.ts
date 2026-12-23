@@ -1,9 +1,9 @@
 import express from 'express';
 import helmet from 'helmet';
 import cors, { type CorsOptions } from 'cors';
-import { config } from '@/config/env';
-import { apiLimiter } from '@/middlewares/rateLimiter';
-import { errorHandler } from '@/middlewares/errorHandler';
+import { config } from './config/env';
+import { apiLimiter } from './middlewares/rateLimiter';
+import { errorHandler } from './middlewares/errorHandler';
 import { movieRouter } from './router/movie.routes';
 
 const app = express();

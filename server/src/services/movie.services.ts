@@ -1,8 +1,8 @@
 import axios from "axios";
 import type { movies, Prisma } from "@prisma/client";
-import { OMDBMovieRaw, Movie } from "@/interfaces/movie.interfaces";
-import { config } from "@/config/env";
-import { prisma } from "@/config/database";
+import { OMDBMovieRaw, Movie } from "../interfaces/movie.interfaces";
+import { config } from "../config/env";
+import { prisma } from "../config/database";
 
 interface MovieFilterDto {
     title?: string;

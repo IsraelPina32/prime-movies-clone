@@ -20,7 +20,7 @@ Empty results are not remembered.
 
 - **Client** (`client/`): React 19, TypeScript, Vite 7, Tailwind CSS 3, React Router 7, Axios, Framer Motion
 - **Server** (`server/`): Node, Express 5, TypeScript, Helmet, CORS, express-rate-limit
-- **Database** (`prisma/`): PostgreSQL 15 in Docker, Prisma 6
+- **Database** (`server/prisma/`): PostgreSQL 15 in Docker, Prisma 6
 - **External API**: OMDb
 - **Deploy**: Vercel configs at the root, in `client/` and in `server/`
 
@@ -30,8 +30,8 @@ Dependencies are installed separately in the root, `client/` and `server/`.
 
 ```bash
 docker start prisma                           # PostgreSQL on host port 5433 (see Known issues)
-npx prisma generate                           # from the root
-npx prisma db seed                            # optional: 12 starter movies, skips stored ones
+cd server && npx prisma generate              # Prisma commands run from server/; npm install also generates
+cd server && npx prisma db seed               # optional: 12 starter movies, skips stored ones
 npm run dev                                   # API on 3001 (or PORT), client on 5173
 npm run build                                 # server, then client
 npm run lint --prefix client
@@ -39,7 +39,7 @@ cd server && npx tsc --noEmit                 # server type check
 cd client && npx tsc --noEmit -p tsconfig.app.json
 ```
 
-There are no automated tests yet. Apply migrations with `npx prisma migrate deploy`;
+There are no automated tests yet. Apply migrations with `npx prisma migrate deploy` in `server/`;
 never accept a `migrate dev` reset, because it erases the collected movies.
 
 ## Environment
@@ -64,9 +64,9 @@ Server flow: `router/` -> `controllers/` -> `services/` -> Prisma / OMDb.
 - `MovieContext` owns search, filters and pagination (10 per page on both sides). Filter components only set state; they never fetch.
 - OMDb cannot filter by genre or rating: the client uses `/local/filtered` whenever one of them is set or there is no search text.
 - `FavoritesContext` is the only owner of favorites (browser `localStorage`, key `@Movies:favorites`). Home shows the 10 latest, and only when there is no search or filter.
-- In `server/`, `@/` maps to `server/src/`.
-- The server resolves `@prisma/client` from the root `node_modules`.
-- `prisma/seed.ts` repeats the OMDb field mapping of `fetchAndStoreDetails`; change both together.
+- In `server/src/`, use relative imports: Vercel compiles `src/server.ts` itself and `@/` aliases are not guaranteed to work there.
+- Vercel builds the API with `server/` as its root, so everything it needs must be inside `server/`. It detects Express from the default export of `src/server.ts`; do not add catch-all rewrites, they replace the request path and cause 404s.
+- `server/prisma/seed.mts` repeats the OMDb field mapping of `fetchAndStoreDetails`; change both together.
 
 ## Known issues
 
@@ -78,6 +78,6 @@ Remove each entry once it is fixed.
 - A first-time search makes up to 11 OMDb requests (1 list + details of movies not stored yet).
 - `movies.year` keeps only the first year, so a series shows `2011` instead of `2011–2019`.
 - The root `package.json` lists transitive packages as direct dependencies.
-- The root `vercel.json` builds only the client, not the API.
+- The root `vercel.json` builds only the client; the API is a separate Vercel project rooted at `server/`. It needs `DATABASE_URL` (cloud PostgreSQL) and `OMDB_API_KEY`.
 - The `users` table is not used by any code.
 - `README.md` is outdated (`VITE_OMDB_API_KEY`, MongoDB, no Docker/Prisma setup).

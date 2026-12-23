@@ -1,6 +1,8 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import { PrismaClient } from '@prisma/client';
 import axios from 'axios';
+
+dotenv.config({ path: new URL('../../.env', import.meta.url), quiet: true });
 
 const prisma = new PrismaClient();
 
