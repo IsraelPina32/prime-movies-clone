@@ -11,6 +11,8 @@ export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
     path: "prisma/migrations",
+    // Node 24+ runs TypeScript directly, so no extra tool is needed.
+    seed: "node prisma/seed.ts",
   },
   engine: "classic",
   datasource: {

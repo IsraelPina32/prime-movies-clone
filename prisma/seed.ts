@@ -1,77 +1,93 @@
+import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import axios from 'axios';
 
 const prisma = new PrismaClient();
 
-
-const MOVIE_TITLES = [
-  'The Matrix', 'Inception', 'Interstellar', 'Gladiator', 
-  'The Dark Knight', 'Pulp Fiction', 'Avatar', 'The Avengers',
-  'Spirited Away', 'Parasite', 'Whiplash', 'The Prestige'
+// IMDb ids are used instead of titles because a title can match the wrong movie.
+const MOVIES = [
+  { id: 'tt0133093', title: 'The Matrix' },
+  { id: 'tt1375666', title: 'Inception' },
+  { id: 'tt0816692', title: 'Interstellar' },
+  { id: 'tt0172495', title: 'Gladiator' },
+  { id: 'tt0468569', title: 'The Dark Knight' },
+  { id: 'tt0110912', title: 'Pulp Fiction' },
+  { id: 'tt0499549', title: 'Avatar' },
+  { id: 'tt0848228', title: 'The Avengers' },
+  { id: 'tt0245429', title: 'Spirited Away' },
+  { id: 'tt6751668', title: 'Parasite' },
+  { id: 'tt2582802', title: 'Whiplash' },
+  { id: 'tt0482571', title: 'The Prestige' },
 ];
 
-const OMDB_API_KEY = process.env.OMDB_API_KEY; 
+const OMDB_API_KEY = process.env.OMDB_API_KEY;
+const OMDB_BASE_URL = process.env.OMDB_BASE_URL || 'https://www.omdbapi.com/';
+
+/** OMDb uses the text "N/A" for missing values; the database uses null. */
+function optional(value?: string): string | null {
+  return value && value !== 'N/A' ? value : null;
+}
+
+async function fetchMovie(id: string) {
+  const { data } = await axios.get(OMDB_BASE_URL, {
+    params: { apikey: OMDB_API_KEY, i: id, plot: 'full' },
+    timeout: 10_000,
+  });
+  if (data.Response === 'False') throw new Error(data.Error);
+
+  // Keep these fields in sync with fetchAndStoreDetails in movie.services.ts.
+  return {
+    imdb_id: id,
+    title: data.Title as string,
+    year: parseInt(data.Year, 10) || null,
+    type: optional(data.Type),
+    poster_url: optional(data.Poster),
+    genres: optional(data.Genre)?.split(',').map((genre) => genre.trim()) ?? ['Uncategorized'],
+    imdb_rating: parseFloat(data.imdbRating) || null,
+    plot: optional(data.Plot),
+    director: optional(data.Director),
+    actors: optional(data.Actors),
+    writer: optional(data.Writer),
+    runtime: optional(data.Runtime),
+    released: optional(data.Released),
+    last_updated: new Date(),
+    details_fetched_at: new Date(),
+  };
+}
 
 async function main() {
-  console.log('🚀 Iniciando sincronização com a API da OMDb...');
+  if (!OMDB_API_KEY) throw new Error('OMDB_API_KEY não está definida no arquivo .env.');
 
-  for (const title of MOVIE_TITLES) {
+  // Movies that already have details are skipped, so they do not spend the API key.
+  const stored = await prisma.movies.findMany({
+    where: { imdb_id: { in: MOVIES.map((movie) => movie.id) }, details_fetched_at: { not: null } },
+    select: { imdb_id: true },
+  });
+  const storedIds = new Set(stored.map((movie) => movie.imdb_id));
+  const missing = MOVIES.filter((movie) => !storedIds.has(movie.id));
+
+  console.log(`🚀 ${missing.length} filme(s) para coletar, ${storedIds.size} já no banco.`);
+
+  let failures = 0;
+  for (const { id, title } of missing) {
     try {
-   
-      const response = await axios.get(`http://www.omdbapi.com/?s=${encodeURIComponent(title)}&apikey=${OMDB_API_KEY}`);
-      const data = response.data;
-
-      if (data.Response === 'False') {
-        console.warn(`⚠️ Filme não encontrado na OMDb: ${title}`);
-        continue;
-      }
-
-      
-      const genresArray = data.Genre 
-        ? data.Genre.split(',').map((g: string) => g.trim()) 
-        : [];
-
-      
-      const rating = data.imdbRating && data.imdbRating !== 'N/A' 
-        ? parseFloat(data.imdbRating) 
-        : null;
-
-      const year = data.Year ? parseInt(data.Year.substring(0, 4), 10) : null;
-
-
-      await prisma.movies.upsert({
-        where: { imdb_id: data.imdbID },
-        update: {
-          title: data.Title,
-          year: year,
-          genres: genresArray,
-          imdb_rating: rating,
-          poster_url: data.Poster !== 'N/A' ? data.Poster : null,
-        },
-        create: {
-          imdb_id: data.imdbID,
-          title: data.Title,
-          year: year,
-          genres: genresArray,
-          imdb_rating: rating,
-          poster_url: data.Poster !== 'N/A' ? data.Poster : null,
-        },
-      });
-
-      console.log(`✅ Sincronizado: ${data.Title} | Gêneros: ${JSON.stringify(genresArray)}`);
+      const record = await fetchMovie(id);
+      await prisma.movies.upsert({ where: { imdb_id: id }, update: record, create: record });
+      console.log(`✅ ${record.title} (${record.year})`);
     } catch (error) {
-      console.error(`❌ Erro ao processar o filme ${title}:`, error);
+      failures++;
+      // Only the message is logged: the full Axios error contains the API key.
+      console.error(`❌ ${title}: ${error instanceof Error ? error.message : 'erro desconhecido'}`);
     }
   }
 
-  console.log('🏁 População do banco concluída com sucesso!');
+  console.log(`🏁 ${missing.length - failures} salvo(s), ${failures} com falha.`);
+  if (failures > 0) process.exitCode = 1;
 }
 
 main()
-  .catch((e) => {
-    console.error(e);
-    process.exit(1);
+  .catch((error) => {
+    console.error('❌ O seed parou:', error instanceof Error ? error.message : error);
+    process.exitCode = 1;
   })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+  .finally(() => prisma.$disconnect());

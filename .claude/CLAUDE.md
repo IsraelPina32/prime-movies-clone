@@ -31,6 +31,7 @@ Dependencies are installed separately in the root, `client/` and `server/`.
 ```bash
 docker start prisma                           # PostgreSQL on host port 5433 (see Known issues)
 npx prisma generate                           # from the root
+npx prisma db seed                            # optional: 12 starter movies, skips stored ones
 npm run dev                                   # API on 3001 (or PORT), client on 5173
 npm run build                                 # server, then client
 npm run lint --prefix client
@@ -65,6 +66,7 @@ Server flow: `router/` -> `controllers/` -> `services/` -> Prisma / OMDb.
 - `FavoritesContext` is the only owner of favorites (browser `localStorage`, key `@Movies:favorites`). Home shows the 10 latest, and only when there is no search or filter.
 - In `server/`, `@/` maps to `server/src/`.
 - The server resolves `@prisma/client` from the root `node_modules`.
+- `prisma/seed.ts` repeats the OMDb field mapping of `fetchAndStoreDetails`; change both together.
 
 ## Known issues
 
@@ -72,8 +74,6 @@ Remove each entry once it is fixed.
 
 - The collected movies are in the existing `prisma` container (`docker start prisma`), on an anonymous volume. The volume in `docker-compose.yml` is empty. Do not remove that container before moving its data.
 
-- `prisma/seed.ts` calls OMDb with `?s=` (a list) but reads single-movie fields, so nothing is saved. It needs `?t=` or `?i=`.
-- The seed command is declared in `server/package.json`, not in the root `prisma.config.ts`.
 - With genre or rating plus search text, only page 1 of that search is collected, so later OMDb pages are missing from the filtered results until someone opens them.
 - A first-time search makes up to 11 OMDb requests (1 list + details of movies not stored yet).
 - `movies.year` keeps only the first year, so a series shows `2011` instead of `2011–2019`.
