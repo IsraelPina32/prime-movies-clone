@@ -1,6 +1,6 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMovieContext } from '../../hooks/useMovieContext';
-import { useState } from 'react';
+import { useState, type ChangeEvent } from 'react';
 import { FilterSidebar } from './FiltererSidebar';
 import { Menu, Search, Heart} from 'lucide-react';
 import { useFavorites } from '../../hooks/useFavorites';
@@ -9,6 +9,15 @@ export const Header =  () => {
   const { searchTerm, setSearchTerm} = useMovieContext();
   const [isFilterBarOpen, setIsFilterBarOpen] = useState(false);
   const { favorites} = useFavorites();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+
+  const handleSearchChange = (e: ChangeEvent<HTMLInputElement>) => {
+    setSearchTerm(e.target.value);
+    // Results are only shown on Home, so searching from another page goes there.
+    if (pathname !== '/') navigate('/');
+  };
+
   return (
     <>
     <header className="w-full bg-[#1a242f]/90 backdrop-blur-md border-b border-gray-800 sticky top-0 z-50 mb-6 shadow-2xl">
@@ -38,7 +47,7 @@ export const Header =  () => {
                      focus:ring-4 focus:ring-prime-blue/10
                      shadow-[0_8px_32px_0_rgba(0,0,0,0.37)]"
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={handleSearchChange}
           />
           <Search className="absolute right-3 top-1/2 -translate-y-1/2 text-white/20 w-5 h-5"/>
         </div>
