@@ -1,4 +1,4 @@
-import { createContext, useState, type ReactNode, useEffect, useMemo, useCallback } from "react";
+import { createContext, useState, type ReactNode, useEffect, useMemo, useCallback, useRef } from "react";
 import { useDebounce } from "../hooks/useDebounce";
 import { movieService } from "../services/movieService";
 import type { Movie } from "../types/movie";
@@ -12,27 +12,26 @@ interface MovieContextData {
   error: string | null;
   selectedGenre: string;
   setSelectedGenre: (value: string) => void;
-  selectedYear: string,
+  selectedYear: string;
   setSelectedYear: (value: string) => void;
   selectedType: '' | 'movie' | 'series';
   setSelectedType: (value: '' | 'movie' | 'series') => void;
   selectedRating: number;
   setSelectedRating: (value: number) => void;
   searchMovies: (options: SearchOptions) => Promise<void>;
-  currentPage: number,
+  currentPage: number;
   setCurrentPage: (page: number) => void;
   totalResults: number;
-  favorites: Movie[];
-  setFavorites: (movies: Movie[]) => void;
-};
+}
 
 interface SearchOptions {
-  query: string,
-  genre?: string,
-  year?: string,
+  query: string;
+  genre?: string;
+  year?: string;
   page?: number;
   type?: string;
-};
+  minRating?: string | number; 
+}
 
 interface RawMovieItem {
   imdbID?: string;
@@ -53,10 +52,9 @@ interface RawMovieItem {
   rated?: string;
 }
 
-const MovieContext = createContext<MovieContextData>({} as MovieContextData);
+export const MovieContext = createContext<MovieContextData>({} as MovieContextData);
 
 export const MovieProvider = ({ children }: { children: ReactNode }) => {
-
   const [searchTerm, setSearchTerm] = useState(() => localStorage.getItem('@PrimeSearch:searchTerm') || '');
   const [movies, setMovies] = useState<Movie[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
@@ -69,25 +67,29 @@ export const MovieProvider = ({ children }: { children: ReactNode }) => {
   const [selectedType, setSelectedType] = useState<'' | 'movie' | 'series'>('');
   const [selectedRating, setSelectedRating] = useState<number>(0);
 
-
-  const [favorites, setFavorites] = useState<Movie[]>(() => {
-    const storedFavorites = localStorage.getItem('@PrimeMovies:favorites');
-    return storedFavorites ? JSON.parse(storedFavorites) : [];
-  });
-
   const debouncedTerm = useDebounce(searchTerm, 500);
-
-  const fetchMovies = useCallback(async ({ query, genre = '', year = '', page = 1, type }: SearchOptions) => {
-    if (!query.trim() && !genre && !year) {
+  const prevFilters = useRef({ term: '', genre: '', year: '', type: '', rating: 0 });
+  const fetchMovies = useCallback(async (
+    { query, genre = '', year = '', page = 1, type, minRating }: SearchOptions, 
+    signal?: AbortSignal
+  ) => {
+    if (!query.trim() && !genre && !year && !type && !minRating) {
       setMovies([]);
       setTotalResults(0);
       return;
-    };
+    }
 
     setLoading(true);
     setError(null);
     try {
-      const response = await movieService.searchMovies({ query, genre, year, page, type })
+     
+      const response = await movieService.searchMovies({ 
+        query, genre, year, page, type, minRating, 
+        ...(signal ? { signal } : {}) 
+      } as any);
+
+     
+      if (signal?.aborted) return;
 
       if (response && Array.isArray(response.movies)) {
         const mappedMovies: Movie[] = response.movies.map((item: RawMovieItem) => ({
@@ -103,43 +105,68 @@ export const MovieProvider = ({ children }: { children: ReactNode }) => {
         } as Movie));
 
         setMovies(mappedMovies);
-        const total = Number(response.totalResults || response.totalResults || 0);
-        setTotalResults(total);
+        setTotalResults(Number(response.totalResults || 0));
       } else {
         setMovies([]);
         setTotalResults(0);
       }
-    } catch (error) {
+    } catch (error: any) {
+      if (error.name === 'CanceledError' || error.name === 'AbortError') return;
       console.error("Erro in process...:", error);
+      setError("Não foi possível carregar os filmes.");
       setMovies([]);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
-  }, [])
-
-  const updateFavorites = useCallback((newOrder: Movie[]) => {
-    setFavorites(newOrder);
-    localStorage.setItem('@PrimeMovies:favorites', JSON.stringify(newOrder));
   }, []);
 
   useEffect(() => {
     const term = debouncedTerm.trim();
-
-    if (term) {
-      fetchMovies({ query: debouncedTerm, genre: selectedGenre !== "" ? selectedGenre : undefined, year: selectedYear !== "" ? selectedYear : undefined, page: currentPage, type: selectedType || undefined });
-      localStorage.setItem('@PrimeSearch:searchTerm', debouncedTerm);
+  
+    const filtersChanged = 
+      prevFilters.current.term !== term ||
+      prevFilters.current.genre !== selectedGenre ||
+      prevFilters.current.year !== selectedYear ||
+      prevFilters.current.type !== selectedType ||
+      prevFilters.current.rating !== selectedRating;
+  
+    if (filtersChanged && currentPage !== 1) {
+      setCurrentPage(1);
+      prevFilters.current = { term, genre: selectedGenre, year: selectedYear, type: selectedType, rating: selectedRating };
+      return; 
     }
-  }, [debouncedTerm, selectedGenre, selectedYear, currentPage, selectedType, fetchMovies]);
+  
+    prevFilters.current = { term, genre: selectedGenre, year: selectedYear, type: selectedType, rating: selectedRating };
+  
+    if (term) {
+      localStorage.setItem('@PrimeSearch:searchTerm', term);
+    } else if (!selectedGenre && !selectedYear && !selectedType && !selectedRating) {
+      setMovies([]);
+      setTotalResults(0);
+      return;
+    }
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [debouncedTerm, selectedGenre, selectedYear, selectedType])
+    const controller = new AbortController();
+  
+    fetchMovies({
+      query: term,
+      genre: selectedGenre || undefined,
+      year: selectedYear || undefined,
+      type: selectedType || undefined,
+      page: currentPage,
+      minRating: selectedRating > 0 ? selectedRating : undefined
+    }, controller.signal); 
+  
+    return () => {
+      controller.abort(); 
+    };
+  }, [debouncedTerm, selectedGenre, selectedYear, selectedType, selectedRating, currentPage, fetchMovies]);
 
   const value = useMemo(() => ({
-    searchTerm, setSearchTerm, movies, setMovies, loading, error, searchMovies: fetchMovies, selectedGenre, setSelectedGenre, selectedYear, setSelectedYear, selectedType, setSelectedType, selectedRating, setSelectedRating, favorites, setFavorites: updateFavorites, currentPage, setCurrentPage, totalResults
-  }), [searchTerm, movies, loading, error, fetchMovies, selectedGenre,
-    selectedYear, selectedType, selectedRating, favorites,
-    updateFavorites, currentPage, totalResults]);
+    searchTerm, setSearchTerm, movies, setMovies, loading, error, searchMovies: fetchMovies, selectedGenre, setSelectedGenre, selectedYear, setSelectedYear, selectedType, setSelectedType, selectedRating, setSelectedRating, currentPage, setCurrentPage, totalResults
+  }), [searchTerm, movies, loading, error, fetchMovies, selectedGenre, selectedYear, selectedType, selectedRating, currentPage, totalResults]);
 
   return (
     <MovieContext.Provider value={value}>
@@ -147,5 +174,3 @@ export const MovieProvider = ({ children }: { children: ReactNode }) => {
     </MovieContext.Provider>
   );
 };
-
-export { MovieContext };
