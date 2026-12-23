@@ -4,7 +4,7 @@ import cors, { type CorsOptions } from 'cors';
 import { config } from '@/config/env';
 import { apiLimiter } from '@/middlewares/rateLimiter';
 import { errorHandler } from '@/middlewares/errorHandler';
-import { getMovieDetails, getMovies } from '@/controllers/movie.controllers';
+import { movieRouter } from './router/movie.routes';
 
 const app = express();
 
@@ -40,14 +40,11 @@ app.use(
     crossOriginResourcePolicy: { policy: 'cross-origin' },
   }),
 );
-app.use(express.json());
+
 app.use(apiLimiter);
+app.use(express.json());
 
-const apiRouter = express.Router();
-
-apiRouter.get('/movies', getMovies);
-apiRouter.get('/movies/:id', getMovieDetails);
-app.use('/api', apiRouter);
+app.use('/api/movies', movieRouter);
 app.use(errorHandler);
 
 const PORT = config.port;
