@@ -10,6 +10,7 @@ interface MovieContextData {
   setMovies: (movies: Movie[]) => void;
   loading: boolean;
   error: string | null;
+  retrySearch: () => void;
   selectedGenre: string;
   setSelectedGenre: (value: string) => void;
   selectedYear: string;
@@ -59,6 +60,7 @@ export const MovieProvider = ({ children }: { children: ReactNode }) => {
   const [movies, setMovies] = useState<Movie[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalResults, setTotalResults] = useState(0);
 
@@ -113,8 +115,9 @@ export const MovieProvider = ({ children }: { children: ReactNode }) => {
     } catch (error: any) {
       if (error.name === 'CanceledError' || error.name === 'AbortError') return;
       console.error("Erro in process...:", error);
-      setError("Não foi possível carregar os filmes.");
+      setError("Não foi possível carregar os filmes. Tente novamente em instantes.");
       setMovies([]);
+      setTotalResults(0);
     } finally {
       if (!signal?.aborted) {
         setLoading(false);
@@ -143,6 +146,7 @@ export const MovieProvider = ({ children }: { children: ReactNode }) => {
     if (term) {
       localStorage.setItem('@PrimeSearch:searchTerm', term);
     } else if (!selectedGenre && !selectedYear && !selectedType && !selectedRating) {
+      setError(null);
       setMovies([]);
       setTotalResults(0);
       return;
@@ -162,11 +166,14 @@ export const MovieProvider = ({ children }: { children: ReactNode }) => {
     return () => {
       controller.abort(); 
     };
-  }, [debouncedTerm, selectedGenre, selectedYear, selectedType, selectedRating, currentPage, fetchMovies]);
+  }, [debouncedTerm, selectedGenre, selectedYear, selectedType, selectedRating, currentPage, retryCount, fetchMovies]);
+
+  // Changing the count runs the search effect again with the current filters.
+  const retrySearch = useCallback(() => setRetryCount((count) => count + 1), []);
 
   const value = useMemo(() => ({
-    searchTerm, setSearchTerm, movies, setMovies, loading, error, searchMovies: fetchMovies, selectedGenre, setSelectedGenre, selectedYear, setSelectedYear, selectedType, setSelectedType, selectedRating, setSelectedRating, currentPage, setCurrentPage, totalResults
-  }), [searchTerm, movies, loading, error, fetchMovies, selectedGenre, selectedYear, selectedType, selectedRating, currentPage, totalResults]);
+    searchTerm, setSearchTerm, movies, setMovies, loading, error, retrySearch, searchMovies: fetchMovies, selectedGenre, setSelectedGenre, selectedYear, setSelectedYear, selectedType, setSelectedType, selectedRating, setSelectedRating, currentPage, setCurrentPage, totalResults
+  }), [searchTerm, movies, loading, error, retrySearch, fetchMovies, selectedGenre, selectedYear, selectedType, selectedRating, currentPage, totalResults]);
 
   return (
     <MovieContext.Provider value={value}>

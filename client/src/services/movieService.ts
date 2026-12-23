@@ -17,45 +17,33 @@ export interface SearchOptions {
 }
 
 export const movieService = {
+  // Errors are not caught here, so the screen can tell a failure from an empty result.
   searchMovies: async (options: SearchOptions): Promise<MovieSearchResponse> => {
-    try {
-      const query = options.query?.trim();
-      // OMDb cannot filter by genre or rating, so those filters run on the database.
-      const needsDatabase = !query || Boolean(options.genre || options.minRating);
-      const currentPage = options.page || 1;
+    const query = options.query?.trim();
+    // OMDb cannot filter by genre or rating, so those filters run on the database.
+    const needsDatabase = !query || Boolean(options.genre || options.minRating);
+    const params = {
+      page: options.page || 1,
+      year: options.year || undefined,
+      type: options.type || undefined,
+    };
 
-    
-      if (!needsDatabase) {
-        const response = await api.get<MovieSearchResponse>('/movies', {
+    const response = needsDatabase
+      ? await api.get<MovieSearchResponse>('/movies/local/filtered', {
           params: {
-            query,
-            page: currentPage,
-            year: options.year || undefined,
-            type: options.type || undefined
+            ...params,
+            title: query || undefined,
+            genre: options.genre || undefined,
+            minRating: options.minRating || undefined,
           },
-          signal: options.signal
+          signal: options.signal,
+        })
+      : await api.get<MovieSearchResponse>('/movies', {
+          params: { ...params, query },
+          signal: options.signal,
         });
-        return response.data; 
-      }
 
-     
-      const response = await api.get<MovieSearchResponse>('/movies/local/filtered', {
-        params: {
-          title: query || undefined,
-          genre: options.genre || undefined,
-          year: options.year || undefined,
-          type: options.type || undefined,
-          minRating: options.minRating || undefined,
-          page: currentPage,
-        },
-        signal: (options).signal
-      });
-
-      return response.data;
-    } catch (error) {
-      console.error('Failed to request the search endpoint:', error);
-      return { movies: [], totalResults: 0 };
-    }
+    return response.data;
   },
 
   getMovieDetails: async (id: string) => {

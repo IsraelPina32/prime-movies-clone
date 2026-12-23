@@ -4,6 +4,7 @@ import { useFavorites } from "../hooks/useFavorites";
 import { Pagination } from "../components/Pagination";
 import { MovieList } from "../components/movies/MovieList";
 import { MovieCard } from "../components/movies/MovieCard";
+import { ErrorState } from "../components/ui/ErrorState";
 
 const RECENT_FAVORITES_LIMIT = 10;
 
@@ -16,6 +17,8 @@ export const Home = () => {
     setCurrentPage, 
     totalResults, 
     loading, 
+    error,
+    retrySearch,
     selectedRating,
     selectedGenre,
     selectedYear,
@@ -62,6 +65,8 @@ export const Home = () => {
           <div className="flex justify-center py-20">
             <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-primary"></div>
           </div>
+        ) : error ? (
+          <ErrorState message={error} onRetry={retrySearch} />
         ) : movies.length > 0 ? (
           <>
             

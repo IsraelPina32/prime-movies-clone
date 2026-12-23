@@ -60,7 +60,15 @@ export class MovieService {
             });
         } catch (error: any) {
             console.error("⚠️ [OMDB FALLBACK] Falha na API externa, usando banco local:", error.message);
-            return this.queryStoredMovies({ title: searchKey.term, page: searchKey.page });
+            const stored = await this.queryStoredMovies({
+                title: searchKey.term,
+                page: searchKey.page,
+                year: searchKey.year,
+                type: searchKey.type,
+            });
+            // With nothing stored, "no results" would be false: the movie may exist in OMDb.
+            if (stored.totalResults === 0) throw error;
+            return stored;
         }
 
         // Empty searches are not stored: the movie may be added to OMDb later.

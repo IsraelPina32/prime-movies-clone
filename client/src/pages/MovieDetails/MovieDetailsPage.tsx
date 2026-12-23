@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isAxiosError } from "axios";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { movieService } from "../../services/movieService";
@@ -7,6 +8,7 @@ import { SmartImage } from "../../components/ui/SmartImage";
 import { formatRuntime } from "../../utils/formatters";
 import { TrailerSection } from "../MovieDetails/components/TrailerSection";
 import { RatingBadge } from "../../components/ui/RatingBadge";
+import { ErrorState } from "../../components/ui/ErrorState";
 
 
 export const MovieDetailsPage = () => {
@@ -14,6 +16,8 @@ export const MovieDetailsPage = () => {
   const navigate = useNavigate();
   const [data, setMovie] = useState<MovieDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failure, setFailure] = useState<'not-found' | 'unavailable' | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -21,6 +25,7 @@ export const MovieDetailsPage = () => {
     const fetchMovieDetails = async () => {
       if (!id) return;
       setLoading(true);
+      setFailure(null);
 
       try {
 
@@ -48,6 +53,10 @@ export const MovieDetailsPage = () => {
         }
       } catch (error) {
         console.error("Erro ao carregar detalhes:", error);
+        if (isMounted) {
+          const notFound = isAxiosError(error) && error.response?.status === 404;
+          setFailure(notFound ? 'not-found' : 'unavailable');
+        }
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -55,13 +64,26 @@ export const MovieDetailsPage = () => {
 
     fetchMovieDetails();
     return () => { isMounted = false; }; // Cleanup function
-  }, [id]);
+  }, [id, retryCount]);
 
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="w-12 h-12 border-4 border-prime-blue/20 border-t-prime-blue rounded-full animate-spin" />
       </div>
+    );
+  }
+
+  if (failure === 'not-found') {
+    return <ErrorState message="Não encontramos este filme." />;
+  }
+
+  if (failure) {
+    return (
+      <ErrorState
+        message="Não foi possível carregar este filme. Tente novamente em instantes."
+        onRetry={() => setRetryCount((count) => count + 1)}
+      />
     );
   }
 
