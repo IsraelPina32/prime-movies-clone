@@ -1,0 +1,57 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model users {
+  id            Int    @id @default(autoincrement())
+  first_name    String @db.VarChar(50)
+  last_name     String @db.VarChar(50)
+  email         String @db.VarChar(100)
+  password_hash String @db.VarChar(100)
+}
+
+model movies {
+  imdb_id      String    @id @db.VarChar(20)
+  title        String    @db.VarChar(255)
+  year         Int?
+  genres       String[]
+  imdb_rating  Decimal?  @db.Decimal(3, 1)
+  poster_url   String?
+  last_updated DateTime? @default(now()) @db.Timestamp(6)
+
+  // Full details from OMDb. Null until they have been collected.
+  type     String? @db.VarChar(20)
+  plot     String?
+  director String?
+  actors   String?
+  writer   String?
+  runtime  String? @db.VarChar(20)
+  released String? @db.VarChar(20)
+
+  // When the full details were collected; null means OMDb must still be queried.
+  details_fetched_at DateTime? @db.Timestamp(6)
+
+  @@index([genres], map: "idx_movies_genres", type: Gin)
+  @@index([imdb_rating], map: "idx_movies_rating")
+  @@map("movies")
+}
+
+// OMDb searches already collected, so the same search is answered by the database.
+model searches {
+  term          String
+  page          Int
+  // Empty string means "no filter": primary key columns cannot be null.
+  year          String   @default("") @db.VarChar(10)
+  type          String   @default("") @db.VarChar(20)
+  // Result ids in the order returned by OMDb.
+  imdb_ids      String[]
+  total_results Int
+  fetched_at    DateTime @default(now()) @db.Timestamp(6)
+
+  @@id([term, page, year, type])
+}
