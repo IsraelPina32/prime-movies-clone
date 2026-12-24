@@ -16,22 +16,33 @@ interface MovieFilterDto {
 export interface MovieSearchResponse {
     movies: Movie[];
     totalResults: number;
+    /** True when nothing matched and these are only titles similar to the search. */
+    similar?: boolean;
 }
 
 const MAX_OMDB_PAGE = 100;
 // Shorter than the client timeout (10s), so the database fallback can still answer.
 const OMDB_TIMEOUT_MS = 4000;
+// 0 to 1. Measured on the stored titles: typos score 0.45 or more, unrelated words about 0.2.
+const MIN_SIMILARITY = 0.45;
 
 export class MovieService {
     private readonly baseUrl = config.omdb.baseUrl;
     private readonly apiKey = config.omdb.apiKey;
     private readonly PAGE_SIZE = 10; 
 
+    /** Searches a title. When nothing matches, answers with similar stored titles. */
+    async searchMovies(query: string, page: number = 1, year?: string, type?: string): Promise<MovieSearchResponse> {
+        const result = await this.collectSearch(query, page, year, type);
+        if (result.totalResults > 0 || page > 1) return result;
+        return this.findSimilarMovies({ title: query, year, type });
+    }
+
     /**
      * Cache-aside search: OMDb is queried only the first time a search is made.
      * Afterwards the same search is answered by the database.
      */
-    async searchMovies(query: string, page: number = 1, year?: string, type?: string): Promise<MovieSearchResponse> {
+    private async collectSearch(query: string, page: number = 1, year?: string, type?: string): Promise<MovieSearchResponse> {
         const searchKey = {
             term: this.normalizeTerm(query),
             page: Math.min(Math.max(Math.trunc(page) || 1, 1), MAX_OMDB_PAGE),
@@ -182,14 +193,51 @@ export class MovieService {
     /** Filters the stored movies. With a title, that search is collected from OMDb first. */
     async getFilteredMovies(filters: MovieFilterDto): Promise<MovieSearchResponse> {
         const title = filters.title?.trim();
-        if (title) {
-            await this.searchMovies(title, 1, filters.year, filters.type);
-        }
-        return this.queryStoredMovies(filters);
+        if (!title) return this.queryStoredMovies(filters);
+
+        const search = await this.collectSearch(title, 1, filters.year, filters.type);
+        const result = await this.queryStoredMovies(filters);
+        // If the title exists and only the filters excluded it, there is no typo to correct.
+        if (result.totalResults > 0 || search.totalResults > 0 || Number(filters.page) > 1) return result;
+        return this.findSimilarMovies(filters);
     }
 
-    private async queryStoredMovies({ title, genre, year, type, minRating, page = 1 }: MovieFilterDto): Promise<MovieSearchResponse> {
-        const conditions: Prisma.moviesWhereInput[] = [];
+    /** Finds stored titles that resemble the search, so a typo still leads somewhere. */
+    private async findSimilarMovies(filters: MovieFilterDto): Promise<MovieSearchResponse> {
+        const term = this.normalizeTerm(filters.title ?? '');
+
+        try {
+            const ranked = await prisma.$queryRaw<{ imdb_id: string }[]>`
+                SELECT imdb_id
+                FROM movies
+                WHERE word_similarity(${term}, title) >= ${MIN_SIMILARITY}
+                ORDER BY word_similarity(${term}, title) DESC,
+                         similarity(${term}, title) DESC,
+                         imdb_rating DESC NULLS LAST,
+                         imdb_id
+            `;
+            const ids = ranked.map((row) => row.imdb_id);
+            const stored = await prisma.movies.findMany({
+                where: { AND: [{ imdb_id: { in: ids } }, ...this.buildFilters(filters)] },
+            });
+            const byId = new Map(stored.map((movie) => [movie.imdb_id, movie]));
+            const movies = ids
+                .map((id) => byId.get(id))
+                .filter((movie): movie is movies => Boolean(movie))
+                .slice(0, this.PAGE_SIZE)
+                .map((movie) => this.transformModelToDto(movie));
+
+            return { movies, totalResults: movies.length, similar: movies.length > 0 };
+        } catch (error: any) {
+            // Suggestions are optional: without pg_trgm the answer is just "no results".
+            console.error("Similar titles are unavailable:", error.message);
+            return { movies: [], totalResults: 0 };
+        }
+    }
+
+    private async queryStoredMovies(filters: MovieFilterDto): Promise<MovieSearchResponse> {
+        const { title, page = 1 } = filters;
+        const conditions = this.buildFilters(filters);
 
         const cleanedTitle = title?.trim();
         if (cleanedTitle) {
@@ -205,22 +253,6 @@ export class MovieService {
                     { imdb_id: { in: searches.flatMap((search) => search.imdb_ids) } },
                 ],
             });
-        }
-
-        if (genre?.trim()) {
-            conditions.push({ genres: { has: genre.trim() } });
-        }
-
-        if (Number(year)) {
-            conditions.push({ year: Number(year) });
-        }
-
-        if (type?.trim()) {
-            conditions.push({ type: type.trim() });
-        }
-
-        if (Number(minRating) > 0) {
-            conditions.push({ imdb_rating: { gte: Number(minRating) } });
         }
 
         const where: Prisma.moviesWhereInput = { AND: conditions };
@@ -241,6 +273,29 @@ export class MovieService {
             movies: dbMovies.map(movie => this.transformModelToDto(movie)),
             totalResults: totalCount
         };
+    }
+
+    /** Every filter except the title, which each search matches in its own way. */
+    private buildFilters({ genre, year, type, minRating }: MovieFilterDto): Prisma.moviesWhereInput[] {
+        const conditions: Prisma.moviesWhereInput[] = [];
+
+        if (genre?.trim()) {
+            conditions.push({ genres: { has: genre.trim() } });
+        }
+
+        if (Number(year)) {
+            conditions.push({ year: Number(year) });
+        }
+
+        if (type?.trim()) {
+            conditions.push({ type: type.trim() });
+        }
+
+        if (Number(minRating) > 0) {
+            conditions.push({ imdb_rating: { gte: Number(minRating) } });
+        }
+
+        return conditions;
     }
 
     private normalizeTerm(term: string): string {

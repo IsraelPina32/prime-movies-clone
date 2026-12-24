@@ -19,6 +19,7 @@ export const Home = () => {
     loading, 
     error,
     retrySearch,
+    showingSimilar,
     selectedRating,
     selectedGenre,
     selectedYear,
@@ -69,7 +70,12 @@ export const Home = () => {
           <ErrorState message={error} onRetry={retrySearch} />
         ) : movies.length > 0 ? (
           <>
-            
+            {showingSimilar && (
+              <p className="mb-6 text-gray-400">
+                Nenhum resultado para <strong className="text-white">"{searchTerm}"</strong>. Veja títulos parecidos:
+              </p>
+            )}
+
             <MovieList movies={movies} onReorder={setMovies} />
 
             <div className="mt-8 border-t border-white/5 pt-8">

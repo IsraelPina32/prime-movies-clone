@@ -11,6 +11,7 @@ interface MovieContextData {
   loading: boolean;
   error: string | null;
   retrySearch: () => void;
+  showingSimilar: boolean;
   selectedGenre: string;
   setSelectedGenre: (value: string) => void;
   selectedYear: string;
@@ -61,6 +62,7 @@ export const MovieProvider = ({ children }: { children: ReactNode }) => {
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
+  const [showingSimilar, setShowingSimilar] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalResults, setTotalResults] = useState(0);
 
@@ -83,6 +85,7 @@ export const MovieProvider = ({ children }: { children: ReactNode }) => {
 
     setLoading(true);
     setError(null);
+    setShowingSimilar(false);
     try {
      
       const response = await movieService.searchMovies({ 
@@ -108,6 +111,7 @@ export const MovieProvider = ({ children }: { children: ReactNode }) => {
 
         setMovies(mappedMovies);
         setTotalResults(Number(response.totalResults || 0));
+        setShowingSimilar(Boolean(response.similar));
       } else {
         setMovies([]);
         setTotalResults(0);
@@ -172,8 +176,8 @@ export const MovieProvider = ({ children }: { children: ReactNode }) => {
   const retrySearch = useCallback(() => setRetryCount((count) => count + 1), []);
 
   const value = useMemo(() => ({
-    searchTerm, setSearchTerm, movies, setMovies, loading, error, retrySearch, searchMovies: fetchMovies, selectedGenre, setSelectedGenre, selectedYear, setSelectedYear, selectedType, setSelectedType, selectedRating, setSelectedRating, currentPage, setCurrentPage, totalResults
-  }), [searchTerm, movies, loading, error, retrySearch, fetchMovies, selectedGenre, selectedYear, selectedType, selectedRating, currentPage, totalResults]);
+    searchTerm, setSearchTerm, movies, setMovies, loading, error, retrySearch, showingSimilar, searchMovies: fetchMovies, selectedGenre, setSelectedGenre, selectedYear, setSelectedYear, selectedType, setSelectedType, selectedRating, setSelectedRating, currentPage, setCurrentPage, totalResults
+  }), [searchTerm, movies, loading, error, retrySearch, showingSimilar, fetchMovies, selectedGenre, selectedYear, selectedType, selectedRating, currentPage, totalResults]);
 
   return (
     <MovieContext.Provider value={value}>

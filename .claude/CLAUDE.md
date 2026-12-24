@@ -63,6 +63,7 @@ Server flow: `router/` -> `controllers/` -> `services/` -> Prisma / OMDb.
   fields (`imdbID`, `Title`). `MovieContext` maps the search results.
 - `MovieContext` owns search, filters and pagination (10 per page on both sides). Filter components only set state; they never fetch.
 - OMDb cannot filter by genre or rating: the client uses `/local/filtered` whenever one of them is set or there is no search text.
+- When a search finds nothing, the API answers with similar stored titles (`similar: true`), using the PostgreSQL extension `pg_trgm`. Only stored movies can be suggested.
 - `FavoritesContext` is the only owner of favorites (browser `localStorage`, key `@Movies:favorites`). Home shows the 10 latest, and only when there is no search or filter.
 - In `server/src/`, use relative imports: Vercel compiles `src/server.ts` itself and `@/` aliases are not guaranteed to work there.
 - Vercel builds the API with `server/` as its root, so everything it needs must be inside `server/`. It detects Express from the default export of `src/server.ts`; do not add catch-all rewrites, they replace the request path and cause 404s.

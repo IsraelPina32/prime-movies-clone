@@ -4,6 +4,8 @@ import type { Movie } from "../types/movie";
 export interface MovieSearchResponse {
   movies: Movie[];
   totalResults: number;
+  /** True when nothing matched and these are only titles similar to the search. */
+  similar?: boolean;
 }
 
 export interface SearchOptions {
